@@ -30,7 +30,12 @@ nav button{flex:1;border-radius:0;background:none;padding:14px}nav .on{color:var
 .cal div{padding:8px 0;border-radius:10px;background:var(--card);min-height:46px;cursor:pointer;font-size:14px}
 .cal .h{background:none;cursor:default;color:var(--mu);min-height:0}.cal .td{outline:2px solid var(--work)}.cal .sel{background:var(--ac);color:#fff}
 .hidden{display:none!important}
+#lock{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
+#lock .box{width:100%;max-width:360px}#lock input{margin-top:10px}#lock button{width:100%;margin-top:12px;padding:14px}
+#lock .err{color:var(--rd);font-size:14px;min-height:20px;margin-top:8px}
+#lock code{display:block;word-break:break-all;background:var(--card);border-radius:10px;padding:10px;font-size:12px;margin-top:10px;user-select:all;-webkit-user-select:all}
 </style></head><body>
+<div id="lock"></div>
 <main id="app"></main>
 <nav><button id="n1" onclick="go('list')">Chương trình</button><button id="n2" onclick="go('cal')">Lịch &amp; ghi chú</button></nav>
 <div id="play" class="hidden"></div>
@@ -53,7 +58,7 @@ function rList(){
  return `<h1>Chương trình tập</h1>`+(S.progs.length?'':'<p class="mu">Chưa có chương trình nào. Tạo chương trình đầu tiên để bắt đầu.</p>')+
  S.progs.map(p=>`<div class="card"><div class="row"><div class="sp"><h2>${esc(p.name)}</h2><div class="mu">${p.ex.length} bài tập · Tổng ${fmt(progT(p))}</div></div>
  <button class="pri" onclick="start('${p.id}')" ${p.ex.length?'':'disabled'}>Bắt đầu</button><button onclick="go('edit','${p.id}')">Sửa</button></div></div>`).join('')+
- `<button class="pri" onclick="addProg()">Thêm chương trình</button><div class="row" style="margin-top:18px"><button class="sm" onclick="bk()">Sao lưu</button><button class="sm" onclick="rs()">Khôi phục</button></div><div id="bk" style="margin-top:10px"></div>`;
+ `<button class="pri" onclick="addProg()">Thêm chương trình</button><div class="row" style="margin-top:18px"><button class="sm" onclick="bk()">Sao lưu</button><button class="sm" onclick="rs()">Khôi phục</button><div class="sp"></div><button class="sm" onclick="lockNow()">Khóa</button></div><div id="bk" style="margin-top:10px"></div>`;
 }
 function addProg(){const p={id:uid(),name:'Chương trình '+(S.progs.length+1),ex:[]};S.progs.push(p);save();go('edit',p.id)}
 const P=()=>S.progs.find(p=>p.id==cur);
@@ -111,5 +116,36 @@ function rCal(){const y=cm.getFullYear(),m=cm.getMonth(),first=(new Date(y,m,1).
  return h+`</div><div class="card" style="margin-top:14px"><h2>Ngày ${sel.split('-').reverse().join('/')}</h2>`+(L.length?L.map(l=>`<div class="mu">💪 ${esc(l.n)} · ${fmt(l.s)}</div>`).join(''):'<div class="mu">Chưa có buổi tập.</div>')+
  `<textarea rows="4" style="margin-top:10px" placeholder="Ghi chú cho ngày này…" onchange="S.notes['${sel}']=this.value;save();render()">${esc(S.notes[sel]||'')}</textarea></div>`;
 }
-render();
+/* Password lock */
+const LOCK_HASH=''; /* optional: paste the line shown after setup here to lock the app for every device */
+const te=new TextEncoder(),hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function hpw(pw,salt){const k=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveBits']);return hx(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:te.encode(salt),iterations:200000},k,256))}
+const lget=()=>{try{return LOCK_HASH||localStorage.getItem('wt1lock')||''}catch(e){return LOCK_HASH}};
+function lockNow(){try{sessionStorage.removeItem('wt1ok')}catch(e){}location.reload()}
+function gate(cb){
+ const L=$('#lock');
+ if(!(window.crypto&&crypto.subtle)){L.classList.add('hidden');cb();return}
+ const rec=lget();
+ try{if(rec&&sessionStorage.getItem('wt1ok')===rec){L.classList.add('hidden');cb();return}}catch(e){}
+ const open=r=>{try{sessionStorage.setItem('wt1ok',r)}catch(e){}L.classList.add('hidden');cb()};
+ if(!rec){
+  L.innerHTML=`<form class="box" id="lf"><h1>Tạo mật khẩu</h1><p class="mu">Mật khẩu này sẽ được hỏi mỗi khi bạn mở app.</p>
+  <input id="p1" type="password" autocomplete="new-password" placeholder="Mật khẩu (ít nhất 6 ký tự)" aria-label="Mật khẩu"><input id="p2" type="password" autocomplete="new-password" placeholder="Nhập lại mật khẩu" aria-label="Nhập lại mật khẩu">
+  <div class="err" id="le" role="alert"></div><button class="pri" type="submit">Lưu mật khẩu</button></form>`;
+  $('#lf').onsubmit=async e=>{e.preventDefault();const a=$('#p1').value;if(a.length<6){$('#le').textContent='Mật khẩu cần ít nhất 6 ký tự.';return}
+   if(a!==$('#p2').value){$('#le').textContent='Hai mật khẩu không khớp.';return}
+   const salt=hx(crypto.getRandomValues(new Uint8Array(16))),r=salt+'$'+await hpw(a,salt);
+   try{localStorage.setItem('wt1lock',r)}catch(x){}
+   L.innerHTML=`<div class="box"><h1>Đã lưu</h1><p class="mu">Mật khẩu đã được lưu trên thiết bị này. Nếu muốn khóa app cho mọi thiết bị, hãy dán dòng này vào file index.html (thay dòng <b>const LOCK_HASH=''</b>), nếu không thì bỏ qua.</p><code>const LOCK_HASH='${r}';</code><button class="pri" id="lc">Tiếp tục</button></div>`;
+   $('#lc').onclick=()=>open(r)};
+  return}
+ L.innerHTML=`<form class="box" id="lf"><h1>Đồng hồ tập luyện</h1><p class="mu">Nhập mật khẩu để mở.</p>
+ <input id="p1" type="password" autocomplete="current-password" placeholder="Mật khẩu" aria-label="Mật khẩu"><div class="err" id="le" role="alert"></div><button class="pri" type="submit">Mở</button></form>`;
+ let fails=0,until=0;
+ $('#lf').onsubmit=async e=>{e.preventDefault();const w=until-Date.now();if(w>0){$('#le').textContent='Thử lại sau '+Math.ceil(w/1000)+' giây.';return}
+  const [salt,h]=rec.split('$');
+  if(h&&await hpw($('#p1').value,salt)===h){open(rec);return}
+  fails++;until=Date.now()+Math.min(30000,Math.max(0,fails-2)*3000);$('#le').textContent='Sai mật khẩu.';$('#p1').value='';$('#p1').focus()};
+ $('#p1').focus()}
+gate(render);
 </script></body></html>
